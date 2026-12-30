@@ -1,0 +1,2 @@
+LIGHT AI TRADER v1
+Upload index.html to your GitHub repository, replacing the old index.html. Create a Twelve Data Basic account, copy your API key, open your published site, enter the key and fetch data. Basic is for personal/internal use only, not public customer display. Do not publish your API key. The app stores it in browser local storage on this device. Signals are educational rule-based indicators, not guaranteed predictions.
