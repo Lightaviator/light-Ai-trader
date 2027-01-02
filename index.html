@@ -1,5 +1,10 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1220"><title>LIGHT AI TRADER</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>LIGHT AI TRADER</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#162235;--line:#2b3a50;--muted:#9aa9bd;--green:#21b58b;--red:#ed6575;--gold:#f0c66b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3fb;font:16px system-ui,Arial}main{max-width:760px;margin:auto;padding:20px 15px 50px}
@@ -14,7 +19,9 @@ button{background:var(--green);border:0;color:#061a16;font-weight:800;margin-top
 a{color:#80c9ff}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .history-item{padding:10px 0;border-bottom:1px solid var(--line)}footer{font-size:12px;color:var(--muted);line-height:1.5;margin-top:22px}
 @media(max-width:420px){.grid{grid-template-columns:1fr}}
-</style></head><body><main>
+</style>
+</head>
+<body><main>
 <div class="brand">✦ LIGHT AI TRADER</div><h1>Forex analysis</h1><div class="muted">Market data • Technical indicators • Demo analysis</div>
 <div class="panel"><b>Connect your market data</b><p class="small muted">This version uses Twelve Data. Enter your API key below. Keep your key private. Check the provider's terms before displaying data publicly to customers.</p>
 <label for="key">Twelve Data API key</label><input id="key" type="password" autocomplete="off" placeholder="Paste your API key here">
@@ -24,11 +31,11 @@ a{color:#80c9ff}.row{display:flex;justify-content:space-between;gap:8px;align-it
 <div class="small muted">Analysis uses recent candles. It is educational, not a guaranteed trade call.</div><button id="refresh">Fetch prices &amp; analyse all 4 pairs</button><div id="status" class="status">Add your API key, then tap Fetch prices &amp; analyse all 4 pairs.</div></div>
 <div id="cards" class="grid"></div>
 <div class="panel"><div class="row"><b>Signal History</b><button id="clearHistory" style="width:auto;padding:8px 12px;background:#34445b;color:white">Clear history</button></div>
-<p class="small muted">Signals are saved on this device. Later successful price checks update the 1-hour and 4-hour result. WAIT signals are saved but are not counted as favourable or unfavourable.</p>
+<p class="small muted">Signals are saved on this device. BUY/SELL signals receive price-direction follow-up checks after 1 and 4 hours. WAIT signals are not trade directions and are marked Not applicable. Checks run on the next successful refresh after the required time.</p>
 <div id="historySummary" class="small muted">No signals recorded yet.</div><div id="historyList"></div></div>
 <div class="panel"><b>How the analysis works</b><p class="small muted">The prototype compares 20-period and 50-period simple moving averages and a 14-period RSI. BUY or SELL bias appears only when trend and RSI conditions agree; otherwise it shows WAIT. This is a simple rule-based indicator, not machine-learning AI or a prediction.</p>
-<p class="small muted">A favourable result only means price moved in the signal's direction at the check time. It does not include spread, fees, or slippage. Test with demo trading first.</p></div>
-<footer>LIGHT AI TRADER • Prototype v2. Quotes may be delayed or unavailable. Verify prices with your broker. Do not share your API key or publish it in a public repository. The key is stored in this browser on this device.</footer>
+<p class="small muted">A favourable result means price moved in the signal's direction at the first successful refresh at or after the check time. It does not include spread, fees, or slippage. It is not a guaranteed result. Test with demo trading first.</p></div>
+<footer>LIGHT AI TRADER • Prototype v2.1 • Quotes may be delayed or unavailable. Verify prices with your broker. Do not share your API key or publish it in a public repository. The key is stored in this browser on this device.</footer>
 </main>
 <script>
 const pairs=["EUR/USD","GBP/USD","USD/JPY","USD/CAD"],$=id=>document.getElementById(id),HISTORY_KEY="lat_signal_history";
@@ -37,27 +44,49 @@ $("save").onclick=()=>{const k=$("key").value.trim();if(!k){$("status").textCont
 $("clear").onclick=()=>{localStorage.removeItem("lat_api_key");$("key").value="";$("status").textContent="Saved key cleared.";};
 function sma(a,n){return a.slice(-n).reduce((x,y)=>x+y,0)/n;}
 function rsi(a,n=14){let up=0,down=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];if(d>0)up+=d;else down-=d;}return down===0?100:100-100/(1+up/down);}
-function getHistory(){try{return JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");}catch(e){return [];}}
+function getHistory(){
+ try{
+  const history=JSON.parse(localStorage.getItem(HISTORY_KEY)||"[]");
+  let migrated=false;
+  history.forEach(x=>{
+   if(x.signal==="WAIT"){
+    if(x.after1h==null){x.after1h="Not applicable";migrated=true;}
+    if(x.after4h==null){x.after4h="Not applicable";migrated=true;}
+   }
+  });
+  if(migrated)localStorage.setItem(HISTORY_KEY,JSON.stringify(history.slice(-200)));
+  return history;
+ }catch(e){return [];}
+}
 function saveHistory(items){localStorage.setItem(HISTORY_KEY,JSON.stringify(items.slice(-200)));}
 function priceText(pair,price){return Number(price).toFixed(pair.includes("JPY")?3:5);}
 function showHistory(){
- const history=getHistory(),directional=history.filter(x=>x.signal!=="WAIT");let wins=0,losses=0;
- directional.forEach(x=>[x.after1h,x.after4h].forEach(v=>{if(v==="Favourable")wins++;if(v==="Unfavourable")losses++;}));
- $("historySummary").textContent=`${history.length} signals saved • Follow-up checks: ${wins} favourable, ${losses} unfavourable. These are price-direction checks, not trading profits.`;
+ const history=getHistory(),directional=history.filter(x=>x.signal!=="WAIT");let wins=0,losses=0,unchanged=0,pending=0;
+ directional.forEach(x=>[x.after1h,x.after4h].forEach(v=>{if(v==="Favourable")wins++;else if(v==="Unfavourable")losses++;else if(v==="Unchanged")unchanged++;else pending++;}));
+ $("historySummary").textContent=`${history.length} signals saved • Follow-up checks: ${wins} favourable, ${losses} unfavourable, ${unchanged} unchanged, ${pending} pending. WAIT signals are excluded. These are price-direction checks, not trading profits.`;
  if(!history.length){$("historyList").innerHTML='<p class="small muted">No signals recorded yet. Run an analysis to begin.</p>';return;}
  $("historyList").innerHTML=history.slice().reverse().map(x=>`<div class="history-item"><b>${x.pair} — ${x.signal}</b><div class="small muted">${new Date(x.time).toLocaleString()} • Entry reference: ${priceText(x.pair,x.price)} • ${x.interval}</div><div class="small">1-hour check: ${x.after1h||"Pending"} | 4-hour check: ${x.after4h||"Pending"}</div></div>`).join("");
 }
 $("clearHistory").onclick=()=>{if(confirm("Clear all saved signal history on this device?")){saveHistory([]);showHistory();}};
 function updateMaturedHistory(pair,currentPrice){
  const history=getHistory(),now=Date.now();let changed=false;
- history.forEach(x=>{if(x.pair!==pair||x.signal==="WAIT")return;const age=now-x.time,diff=currentPrice-Number(x.price);
- const result=diff===0?"Unchanged":(((x.signal==="BUY BIAS"&&diff>0)||(x.signal==="SELL BIAS"&&diff<0))?"Favourable":"Unfavourable");
- if(age>=3600000&&!x.after1h){x.after1h=result;changed=true;}if(age>=14400000&&!x.after4h){x.after4h=result;changed=true;}});
- if(changed)saveHistory(history);
+ history.forEach(x=>{
+  if(x.pair!==pair||x.signal==="WAIT")return;
+  const age=now-Number(x.time),diff=Number(currentPrice)-Number(x.price);
+  const result=diff===0?"Unchanged":(((x.signal==="BUY BIAS"&&diff>0)||(x.signal==="SELL BIAS"&&diff<0))?"Favourable":"Unfavourable");
+  if(age>=3600000&&!x.after1h){x.after1h=result;x.after1hCheckedAt=now;changed=true;}
+  if(age>=14400000&&!x.after4h){x.after4h=result;x.after4hCheckedAt=now;changed=true;}
+ });
+ if(changed){saveHistory(history);showHistory();}
 }
 function recordSignal(pair,signal,price,interval,candleTime){
  const history=getHistory(),duplicate=history.some(x=>x.pair===pair&&x.interval===interval&&x.candleTime===candleTime);
- if(!duplicate){history.push({pair,signal,price,interval,candleTime,time:Date.now(),after1h:null,after4h:null});saveHistory(history);}showHistory();
+ if(!duplicate){
+  const notApplicable=signal==="WAIT"?"Not applicable":null;
+  history.push({pair,signal,price,interval,candleTime,time:Date.now(),after1h:notApplicable,after4h:notApplicable});
+  saveHistory(history);
+ }
+ showHistory();
 }
 $("cards").innerHTML=pairs.map(p=>{const id=p.replace("/","");return `<div class="panel"><div class="pair">${p}</div><div class="price" id="p-${id}">—</div><div class="muted small" id="t-${id}">Waiting for data</div><div class="signal wait" id="s-${id}">NOT ANALYSED</div><div class="small muted" id="d-${id}">Connect your API key to begin.</div></div>`;}).join("");
 async function run(){
@@ -79,4 +108,5 @@ async function run(){
  }finally{$("refresh").disabled=false;}
 }
 $("refresh").onclick=run;showHistory();
-</script></body></html>
+</script>
+</body></html>
